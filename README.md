@@ -6,7 +6,7 @@
 
 This repository is a collection of personal projects and experiments developed using the **Raspberry Pi Pico 2 W (RP2350)**.
 
-本 Repository 收錄使用 **Raspberry Pi Pico 2 W（RP2350）** 開發的個人 MCU 小專案與實驗紀錄，主要用於探索微控制器的功能、練習嵌入式系統開發，以及嘗試不同的硬體控制與通訊應用。
+ Repository 收錄使用 **Raspberry Pi Pico 2 W（RP2350）** 開發的個人 MCU 小專案與實驗紀錄，主要用於探索微處理器的功能、練習嵌入式系統開發，以及嘗試不同的硬體控制與通訊應用。
 
 Each project is developed independently, focusing on different embedded system concepts, hardware peripherals, and practical applications.
 
@@ -15,7 +15,7 @@ Each project is developed independently, focusing on different embedded system c
 ## Hardware｜硬體平台
 
 - **Development Board｜開發板：** Raspberry Pi Pico 2 W
-- **Microcontroller｜微控制器：** RP2350
+- **Microcontroller｜微處理器：** RP2350
 - **Wireless Connectivity｜無線通訊：** Wi-Fi / Bluetooth
 
 ## Projects｜專案列表
@@ -24,11 +24,17 @@ This repository contains multiple independent projects. More projects will be ad
 
 本 Repository 包含多個獨立的小型專案，未來也會持續新增不同的實作與實驗。
 
-| Project | Description｜專案說明 | Status｜狀態 |
-|---|---|---|
-| Project 01 | Project description｜專案簡介 | In Progress｜進行中 |
-| Project 02 | Project description｜專案簡介 | Completed｜已完成 |
-| Project 03 | Project description｜專案簡介 | Completed｜已完成 |
+## Projects｜專案列表
+
+This repository contains multiple independent projects. More projects will be added over time.
+
+本 Repository 包含多個獨立的小型專案，未來也會持續新增不同的實作與實驗。
+
+| No. | Project｜專案名稱 | Description｜專案簡介 | Status｜狀態 |
+|:---:|---|---|:---:|
+| 01 | **Birthday Countdown & Breathing LED**<br/>生日倒數計時與呼吸燈 | A birthday-themed project featuring a countdown timer, rhythmic breathing LED effects, and a Happy Birthday melody.<br/>結合倒數計時、節奏式 LED 呼吸燈，以及生日快樂旋律的趣味專案。 | Completed<br/>已完成 |
+| 02 | **Coming Soon**<br/>敬請期待 | More projects are coming soon.<br/>更多有趣的 MCU 專案開發中。 | Planned<br/>規劃中 |
+
 
 ## Development Environment｜開發環境
 
