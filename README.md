@@ -22,13 +22,7 @@ Each project is developed independently, focusing on different embedded system c
 
 This repository contains multiple independent projects. More projects will be added over time.
 
-本 Repository 包含多個獨立的小型專案，未來也會持續新增不同的實作與實驗。
-
-## Projects｜專案列表
-
-This repository contains multiple independent projects. More projects will be added over time.
-
-本 Repository 包含多個獨立的小型專案，未來也會持續新增不同的實作與實驗。
+Repository 包含多個獨立的小型專案，未來也會持續新增不同的實作與實驗。
 
 | No. | Project｜專案名稱 | Description｜專案簡介 | Status｜狀態 |
 |:---:|---|---|:---:|
