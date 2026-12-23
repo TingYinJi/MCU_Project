@@ -1,135 +1,264 @@
-from machine import Pin, PWM, SoftI2C, RTC
+from machine import Pin, PWM, SoftI2C
+import framebuf
 import ssd1306
 import time
 import random
 
 time.sleep(1)
 
-i2c = SoftI2C(sda=Pin(0), scl=Pin(1), freq=100000)
+# --- 硬體設定 ---
+# 400kHz：整張畫面更新比 100kHz 快很多，動畫才會順
+i2c = SoftI2C(sda=Pin(0), scl=Pin(1), freq=400000)
 oled = ssd1306.SSD1306_I2C(128, 64, i2c)
 
-led_pins = [11, 12]
-leds = [Pin(p, Pin.OUT) for p in led_pins]
+leds = [Pin(p, Pin.OUT) for p in (11, 12)]
 num_leds = len(leds)
 
 # 蜂鳴器
 buzzer = PWM(Pin(14), freq=1000)
-buzzer.duty_u16(0) 
+buzzer.duty_u16(0)
 
 # 按鈕
 button = Pin(16, Pin.IN, Pin.PULL_UP)
 
 # --- 參數與音樂資料 ---
-COUNTDOWN_SECONDS = 5  
-
+COUNTDOWN_SECONDS = 5
+SONG_SLOW = 1.4        # 歌曲速度：數字越大越慢（原本是 0.8）
+HEART_BEATS = 15       # 結尾愛心跳動次數
 melody = [
     (392, 200), (392, 200), (440, 400), (392, 400), (523, 400), (494, 800),
     (392, 200), (392, 200), (440, 400), (392, 400), (587, 400), (523, 800),
     (392, 200), (392, 200), (784, 400), (659, 400), (523, 400), (494, 400), (440, 600),
-    (698, 200), (698, 200), (659, 400), (523, 400), (587, 400), (523, 800)
+    (698, 200), (698, 200), (659, 400), (523, 400), (587, 400), (523, 800),
 ]
+
 
 def set_all_leds(state):
     for led in leds:
         led.value(state)
 
-def play_tone_with_led(freq, duration_ms, led_index):
+
+# --- 文字工具 ---
+def text_center(s, y):
+    oled.text(s, (128 - len(s) * 8) // 2, y)
+
+
+def text_big(s, y, scale):
+    """把內建 8x8 字型放大 scale 倍並水平置中"""
+    w = len(s) * 8
+    fb = framebuf.FrameBuffer(bytearray(w), w, 8, framebuf.MONO_HLSB)
+    fb.fill(0)
+    fb.text(s, 0, 0, 1)
+    x0 = (128 - w * scale) // 2
+    for py in range(8):
+        for px in range(w):
+            if fb.pixel(px, py):
+                oled.fill_rect(x0 + px * scale, y + py * scale, scale, scale, 1)
+
+
+# --- 蛋糕 ---
+CANDLES = (52, 64, 76)
+
+
+def draw_tier(x, y, w, h):
+    """一層蛋糕：外框 + 上方會滴落的奶油"""
+    oled.rect(x, y, w, h, 1)
+    oled.fill_rect(x, y, w, 3, 1)
+    for i, dx in enumerate(range(3, w - 4, 6)):
+        oled.fill_rect(x + dx, y + 3, 3, 1 + i % 2 * 2, 1)
+
+
+def draw_cake(frame, lit=True):
+    draw_tier(46, 38, 37, 12)               # 上層
+    draw_tier(34, 49, 61, 13)               # 下層
+    for x in range(40, 92, 8):              # 下層裝飾點
+        oled.fill_rect(x, 57, 2, 2, 1)
+    oled.hline(28, 62, 73, 1)               # 盤子
+    oled.hline(31, 63, 67, 1)
+
+    for i, x in enumerate(CANDLES):
+        oled.fill_rect(x - 1, 31, 3, 7, 1)  # 蠟燭
+        oled.pixel(x, 33, 0)                # 蠟燭條紋
+        oled.pixel(x, 35, 0)
+        if lit:
+            sway = (frame + i) % 3 - 1      # 火焰左右搖曳
+            oled.pixel(x + sway, 23, 1)
+            oled.vline(x, 24, 5, 1)
+            oled.vline(x - 1, 25, 3, 1)
+            oled.vline(x + 1, 25, 3, 1)
+            oled.pixel(x, 27, 0)            # 焰心
+        else:
+            for k in range(3):              # 熄滅後的煙
+                y = 28 - (frame + k * 4) % 12
+                oled.pixel(x + (y // 2) % 3 - 1, y, 1)
+
+
+# --- 愛心：上半是兩個圓，下半收成尖角，r 是圓的半徑 ---
+def draw_heart(cx, cy, r):
+    for dy in range(-r, r * 12 // 5 + 1):
+        w = int((r * r - dy * dy) ** 0.5) if abs(dy) <= r else 0
+        if dy < 0:
+            oled.hline(cx - r - w, cy + dy, 2 * w + 1, 1)
+            oled.hline(cx + r - w, cy + dy, 2 * w + 1, 1)
+        else:
+            half = r + w if dy * 10 < r * 7 else r * 12 // 5 - dy
+            oled.hline(cx - half, cy + dy, 2 * half + 1, 1)
+
+
+# --- 煙火：從中心向外擴散 ---
+RAYS = ((10, 0), (7, 7), (0, 10), (-7, 7), (-10, 0), (-7, -7), (0, -10), (7, -7))
+MAX_R = 13
+
+
+class Firework:
+    def __init__(self, x_min, x_max, r):
+        self.x_min = x_min
+        self.x_max = x_max
+        self.launch(r)
+
+    def launch(self, r=0):
+        self.x = random.randint(self.x_min, self.x_max)
+        self.y = random.randint(24, 38)
+        self.r = r
+
+    def draw(self):
+        for dx, dy in RAYS:
+            # 靠近中心時畫光束，快消失時只剩外圈光點
+            for r in (self.r, self.r - 2, self.r - 4):
+                if r >= 0 and (r == self.r or self.r < 10):
+                    oled.pixel(self.x + dx * r // 10, self.y + dy * r // 10, 1)
+        self.r += 2
+        if self.r > MAX_R:
+            self.launch()
+
+
+fireworks = [Firework(14, 20, 0), Firework(108, 114, 6)]
+
+
+def draw_party(frame):
+    oled.fill(0)
+    text_center("Happy Birthday!", 0)
+    for fw in fireworks:
+        fw.draw()
+    draw_cake(frame)
+    oled.show()
+
+
+# --- 播放音符，同時持續更新動畫 ---
+frame = 0
+frame_ms = 60     # 畫一張所需時間，執行時會自動更新
+
+
+def play_note(freq, duration_ms, led_index):
+    global frame, frame_ms
+    end = time.ticks_add(time.ticks_ms(), duration_ms)
     if freq > 0:
         buzzer.freq(freq)
-        buzzer.duty_u16(32768)  
+        buzzer.duty_u16(32768)
         leds[led_index].value(1)
-    else:
-        buzzer.duty_u16(0)
-        leds[led_index].value(0)
-        
-    time.sleep_ms(duration_ms)
-    
+
+    # 剩餘時間夠畫一張才畫，避免拖慢節拍
+    while time.ticks_diff(end, time.ticks_ms()) > frame_ms:
+        start = time.ticks_ms()
+        draw_party(frame)
+        frame += 1
+        frame_ms = time.ticks_diff(time.ticks_ms(), start) + 5
+    time.sleep_ms(max(0, time.ticks_diff(end, time.ticks_ms())))
+
     buzzer.duty_u16(0)
     leds[led_index].value(0)
     time.sleep_ms(50)
 
-def draw_cake(flame_on):
-    oled.fill_rect(44, 50, 40, 14, 1) 
-    oled.fill_rect(50, 40, 28, 10, 1) 
-    oled.vline(64, 34, 6, 1)
-    if flame_on:
-        oled.fill_rect(63, 29, 3, 4, 1)
-    else:
-        oled.rect(63, 30, 3, 3, 1)
-
-def draw_fireworks():
-    for _ in range(8):
-        x = random.randint(5, 122)
-        y = random.randint(12, 35)
-        oled.pixel(x, y, 1)
-        oled.pixel(x+1, y, 1)
-        oled.pixel(x-1, y, 1)
-        oled.pixel(x, y+1, 1)
-        oled.pixel(x, y-1, 1)
 
 # --- 階段 0: 等待按鈕觸發 ---
-oled.fill(0)
-oled.text("Press Button", 16, 20)
-oled.text("to Start!", 28, 40)
-oled.show()
-
+tick = 0
 while button.value() == 1:
+    if tick % 10 == 0:                      # 每 0.5 秒更新一次
+        n = tick // 10
+        oled.fill(0)
+        if n % 2 == 0:                      # 文字閃爍
+            text_center("> Press Start <", 4)
+        draw_cake(n)
+        oled.show()
+    tick += 1
     time.sleep_ms(50)
-
 time.sleep_ms(200)
 
-# --- 階段 1: 5秒倒數計時與現在時間 ---
-for i in range(COUNTDOWN_SECONDS, 0, -1):
-    oled.fill(0)
+# --- 階段 1: 倒數計時與現在時間 ---
+total_ms = COUNTDOWN_SECONDS * 1000
+begin = time.ticks_ms()
+last_sec = None
+buzzer.freq(1000)
+while True:
+    elapsed = time.ticks_diff(time.ticks_ms(), begin)
+    if elapsed >= total_ms:
+        break
+    left = COUNTDOWN_SECONDS - elapsed // 1000
+    beep = elapsed % 1000 < 100             # 每秒開頭嗶 0.1 秒
+    if left != last_sec:
+        beep = True                         # 確保每秒都有嗶聲
+        last_sec = left
+    buzzer.duty_u16(10000 if beep else 0)
+    set_all_leds(1 if beep else 0)
+
     t = time.localtime()
-    time_str = "{:02d}:{:02d}:{:02d}".format(t[3], t[4], t[5])
-    
-    oled.text("Time: " + time_str, 15, 10)
-    oled.text("Countdown:", 25, 30)
-    oled.text(str(i), 60, 45)
-    oled.show()
-    
-    buzzer.freq(1000)
-    buzzer.duty_u16(10000)
-    set_all_leds(1)
-    time.sleep_ms(100)
-    
-    buzzer.duty_u16(0)
-    set_all_leds(0)
-    time.sleep_ms(900)
-
-# --- 階段 2: 倒數結束 ---
-oled.fill(0)
-oled.text("READY!", 40, 30)
-oled.show()
-
-#  LED 數量交互閃爍
-for i in range(30):
-    current_led = leds[i % num_leds]
-    current_led.value(1)
-    time.sleep_ms(40)
-    current_led.value(0)
-
-# --- 階段 3: 生日快樂歌與動畫 ---
-flame_state = True
-led_idx = 0  
-
-for note in melody:
-    freq, duration = note
-    
     oled.fill(0)
-    oled.text("Happy Birthday!", 4, 0)
-    draw_fireworks()
-    draw_cake(flame_state)
+    text_center("{:02d}:{:02d}:{:02d}".format(t[3], t[4], t[5]), 0)
+    text_big(str(left), 15, 4)              # 32x32 大數字
+    oled.rect(4, 54, 120, 8, 1)             # 進度條
+    oled.fill_rect(6, 56, 116 * (total_ms - elapsed) // total_ms, 4, 1)
     oled.show()
-    
-    flame_state = not flame_state 
-    play_tone_with_led(freq, int(duration * 0.8), led_idx)
-    led_idx = (led_idx + 1) % num_leds 
-
-# --- 階段 4: 結束程式 ---
-oled.fill(0)
-oled.text("The End.", 35, 30)
-oled.show()
+    time.sleep_ms(10)
 buzzer.duty_u16(0)
 set_all_leds(0)
+
+# --- 階段 2: 倒數結束，READY 反白閃爍 + LED 交互閃爍 ---
+oled.fill(0)
+oled.rect(0, 0, 128, 64, 1)
+oled.rect(3, 3, 122, 58, 1)
+text_big("READY!", 24, 2)
+oled.show()
+for i in range(30):
+    if i % 5 == 0:
+        oled.invert(i // 5 % 2)             # 硬體反白，不必重畫
+    led = leds[i % num_leds]
+    led.value(1)
+    time.sleep_ms(40)
+    led.value(0)
+oled.invert(0)
+
+# --- 階段 3: 生日快樂歌與動畫 ---
+for idx, (freq, duration) in enumerate(melody):
+    play_note(freq, int(duration * SONG_SLOW), idx % num_leds)
+
+# --- 階段 4: 吹熄蠟燭，結束程式 ---
+buzzer.duty_u16(0)
+set_all_leds(0)
+for f in range(20):
+    oled.fill(0)
+    text_center("Make a wish!", 0)
+    draw_cake(f, lit=False)
+    oled.show()
+    time.sleep_ms(80)
+
+oled.fill(0)
+oled.hline(8, 14, 112, 1)
+text_big("The End", 24, 2)
+oled.hline(8, 48, 112, 1)
+oled.show()
+time.sleep(2)
+
+# --- 階段 5: 跳動的愛心，最後停在愛心畫面 ---
+BEAT = (10, 12, 13, 12, 10, 11, 12, 11, 10, 10, 10, 10)   # 一次心跳：大、小各一下
+SMALL = ((12, 0), (28, 26), (100, 13), (116, 39))         # 兩側往上飄的小愛心
+for f in range(HEART_BEATS * len(BEAT)):
+    oled.fill(0)
+    for x, offset in SMALL:
+        draw_heart(x, 60 - (f + offset) % 52, 2)
+    oled.fill_rect(0, 0, 128, 10, 0)                      # 標題區保持乾淨
+    text_center("Happy Birthday!", 0)
+    r = BEAT[f % len(BEAT)]
+    draw_heart(64, 36 - r * 7 // 10, r)
+    oled.show()
+    time.sleep_ms(40)
+
